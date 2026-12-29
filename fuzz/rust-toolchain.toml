@@ -1,0 +1,5 @@
+# libFuzzer instrumentation needs nightly; the library builds on stable. The
+# Fuzz workflow names the same version, and scripts/fuzz.sh refuses another.
+[toolchain]
+channel = "nightly-2026-11-04"
+profile = "minimal"
