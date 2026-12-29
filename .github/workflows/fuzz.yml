@@ -1,0 +1,40 @@
+name: Fuzz
+
+# Not a pull request check: a search has no fixed end. The log is public, so
+# scripts/fuzz.sh keeps a failing input out of it, and nothing is uploaded.
+on:
+  schedule:
+    - cron: "37 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # As in fuzz/rust-toolchain.toml; scripts/fuzz.sh fails when they differ.
+  RUSTUP_TOOLCHAIN: nightly-2026-11-04
+
+jobs:
+  fuzz:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [open_kek_file, unwrap_envelope]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: cargo install cargo-fuzz --version 0.13.2 --locked
+      - name: Fuzz for 15 minutes
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash scripts/fuzz.sh "$TARGET" 900

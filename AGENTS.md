@@ -10,6 +10,7 @@ and `docs/decisions/` before changing the contract.
 - `cargo test --locked`
 - `cargo clippy --locked --all-targets -- -D warnings`
 - `bash scripts/validate-release.sh` (release scripts and workflows)
+- `bash scripts/fuzz.sh open_kek_file 60` (decoders; see `fuzz/README.md`)
 
 Set `CARGO_TARGET_DIR` to this checkout's `target/`.
 

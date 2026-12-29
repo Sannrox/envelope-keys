@@ -1,0 +1,34 @@
+# Fuzz targets, outside the default build. Run them with scripts/fuzz.sh; see
+# README.md in this directory.
+[package]
+name = "envelope-keys-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+envelope-keys = { path = ".." }
+libfuzzer-sys = "0.4.13"
+rand = "0.8"
+serde_json = "1"
+
+[[bin]]
+name = "open_kek_file"
+path = "fuzz_targets/open_kek_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "unwrap_envelope"
+path = "fuzz_targets/unwrap_envelope.rs"
+test = false
+doc = false
+bench = false
+
+# Its own workspace, so the root build and lockfile stay as they are.
+[workspace]
