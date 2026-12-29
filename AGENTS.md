@@ -21,7 +21,9 @@ Set `CARGO_TARGET_DIR` to this checkout's `target/`.
   must keep passing.
 - Key material never reaches `Debug`, errors, or audit rows, and is zeroized
   on drop. Fail closed on grants, revocation, and production profiles.
-- Library paths return `KeyError`; no `unwrap` or `expect` outside tests.
+- Library paths return `KeyError`; no `unwrap`, `expect`, `panic!` or `unsafe`
+  outside tests. Clippy enforces this; a site that must stay carries
+  `#[expect(<lint>, reason = "...")]`.
 - Tests use per-process temp paths with a unique suffix, never fixed files.
 - Releases follow `RELEASING.md`. Agents never push `v*` tags or publish to
   crates.io.

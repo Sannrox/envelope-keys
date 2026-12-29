@@ -2,6 +2,13 @@
 //!
 //! Stores take wrapped DEKs and an unwrap grant. They never receive the KEK.
 
+// `cargo clippy --all-targets` also builds the library without `cfg(test)`, so
+// these apply to shipped code while unit tests stay exempt.
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, unsafe_code)
+)]
+
 use std::collections::HashSet;
 use std::fmt;
 use std::fs::{self, OpenOptions};
@@ -739,6 +746,10 @@ fn try_exclusive_lock(file: &std::fs::File) -> Result<(), KeyError> {
     #[cfg(unix)]
     {
         use std::os::unix::io::AsRawFd;
+        #[expect(
+            unsafe_code,
+            reason = "std file locks need Rust 1.89, above the supported minimum"
+        )]
         // SAFETY: `file` owns the fd for the duration of this call.
         let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if rc != 0 {
@@ -1183,6 +1194,11 @@ impl KeyProvider for FileKeyProvider {
 }
 
 /// Shared checks every store adapter must pass against its provider.
+#[expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "assertion helper: a broken provider must panic the caller's test"
+)]
 pub mod conformance {
     use super::*;
 
