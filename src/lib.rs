@@ -40,6 +40,16 @@ const FILE_FLAG_KEK_REVOKED: u8 = 0x01;
 const FILE_FLAG_HAS_PREVIOUS: u8 = 0x02;
 const MAX_ID_BYTES: usize = 256;
 const MAX_REVOKED_DEKS: usize = 10_000;
+/// Longest encoded id: a `u16` length and the id.
+const MAX_ENCODED_ID_BYTES: usize = 2 + MAX_ID_BYTES;
+/// Longest valid KEK file: magic, version, flags, the current and previous id
+/// and key, the revoked count, and the revoked ids. See `encode_state`.
+const MAX_FILE_BYTES: usize = FILE_MAGIC.len()
+    + 1
+    + 1
+    + 2 * (MAX_ENCODED_ID_BYTES + 32)
+    + 4
+    + MAX_REVOKED_DEKS * MAX_ENCODED_ID_BYTES;
 
 /// Runtime profile that admits or refuses development providers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -927,10 +937,24 @@ fn sync_dir(dir: &Path) -> Result<(), KeyError> {
 fn load_state(path: &Path) -> Result<ProviderState, KeyError> {
     owner_only_or_fail(path)?;
     let mut file = std::fs::File::open(path).map_err(|_| KeyError::WrapFailed)?;
-    let mut bytes = Zeroizing::new(Vec::new());
-    file.read_to_end(&mut bytes)
+    decode_state(&read_state_file(&mut file)?)
+}
+
+/// Reads at most one byte more than the longest valid file, and refuses a file
+/// that has it. The file's own length only sizes the buffer, so that it does
+/// not reallocate and leave an unwiped copy of the key material behind.
+fn read_state_file(file: &mut std::fs::File) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    let limit = MAX_FILE_BYTES + 1;
+    let len = file.metadata().map_err(|_| KeyError::WrapFailed)?.len();
+    let capacity = usize::try_from(len).map_or(limit, |len| len.min(limit));
+    let mut bytes = Zeroizing::new(Vec::with_capacity(capacity));
+    file.take(limit as u64)
+        .read_to_end(&mut bytes)
         .map_err(|_| KeyError::WrapFailed)?;
-    decode_state(&bytes)
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(KeyError::WrapFailed);
+    }
+    Ok(bytes)
 }
 
 fn owner_only_or_fail(path: &Path) -> Result<(), KeyError> {
@@ -1415,6 +1439,49 @@ mod tests {
         assert_eq!(recovered.dek.as_bytes(), dek.as_bytes());
         drop(provider);
         remove_kek_files(&path);
+    }
+
+    #[test]
+    fn file_provider_opens_the_largest_valid_file_and_no_longer_one() {
+        let id = |prefix: &str| KeyId::new(format!("{prefix:0>MAX_ID_BYTES$}")).expect("id");
+        let mut state = ProviderState::new(id("current"), [7u8; 32]);
+        state.previous = Some((id("previous"), [9u8; 32]));
+        for index in 0..MAX_REVOKED_DEKS {
+            state.revoke_dek(&id(&index.to_string())).expect("revoke");
+        }
+        let path = unique_kek_path();
+        persist_atomic(&path, &state).expect("persist");
+        assert_eq!(
+            fs::metadata(&path).expect("meta").len(),
+            MAX_FILE_BYTES as u64
+        );
+        FileKeyProvider::open(&path, RuntimeProfile::Development).expect("open the largest file");
+
+        let mut file = OpenOptions::new().append(true).open(&path).expect("append");
+        file.write_all(&[0]).expect("one byte more");
+        assert_eq!(
+            FileKeyProvider::open(&path, RuntimeProfile::Development).map(|_| ()),
+            Err(KeyError::WrapFailed)
+        );
+        remove_kek_files(&path);
+    }
+
+    #[test]
+    fn a_huge_kek_file_is_refused_without_reading_it_all() {
+        use std::io::Seek;
+
+        let path = unique_kek_path();
+        exclusive_create_0600(&path)
+            .and_then(|file| file.set_len(1 << 30).map_err(|_| KeyError::WrapFailed))
+            .expect("sparse file");
+        let mut file = fs::File::open(&path).expect("open");
+        let refused = read_state_file(&mut file).map(|_| ());
+        let read = file.stream_position().expect("position");
+        let opened = FileKeyProvider::open(&path, RuntimeProfile::Development).map(|_| ());
+        remove_kek_files(&path);
+        assert!(read <= MAX_FILE_BYTES as u64 + 1, "read {read} bytes");
+        assert_eq!(refused, Err(KeyError::WrapFailed));
+        assert_eq!(opened, Err(KeyError::WrapFailed));
     }
 
     #[test]
